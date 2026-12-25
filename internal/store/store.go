@@ -420,7 +420,7 @@ func (s *Store) Stats(now time.Time) (Stats, error) {
 		switch src.Status {
 		case "ok":
 			st.SourcesOK++
-		case "error", "backoff", "rate_limited":
+		case "error", "backoff", "rate_limited", "auth_error":
 			st.SourcesError++
 		case "needs_credentials":
 			st.SourcesNeedsCredentials++

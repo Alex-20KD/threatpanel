@@ -120,6 +120,15 @@ func (e *HTTPError) IsRateLimit() bool {
 	return e.StatusCode == http.StatusTooManyRequests
 }
 
+// Unwrap lets errors.Is(err, ErrMissingCredentials) match the synthetic auth
+// error used by sources that require an API key.
+func (e *HTTPError) Unwrap() error {
+	if e.Code == "missing_credentials" {
+		return ErrMissingCredentials
+	}
+	return nil
+}
+
 func parseRetryAfter(h http.Header) time.Duration {
 	v := strings.TrimSpace(h.Get("Retry-After"))
 	if v == "" {
