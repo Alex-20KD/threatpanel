@@ -1,0 +1,28 @@
+# Binary & build output
+/bin/
+/dist/
+/threatpanel
+*.test
+*.out
+
+# Local data & secrets
+/data/
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+config.local.yaml
+
+# Frontend
+web/node_modules/
+web/dist/
+web/.vite/
+*.tsbuildinfo
+
+# Editors & OS
+.idea/
+.vscode/
+.DS_Store
+*.swp
