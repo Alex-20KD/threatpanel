@@ -135,8 +135,8 @@ ATT&CK se guarda como catálogo de tácticas/técnicas (no inunda el flujo) y EP
 No es una probabilidad de compromiso ni un riesgo calculado contra activos propios. Es una puntuación explicable de relevancia para revisar:
 
 - NVD: CVSS × 6 + bonus KEV (+25) + bonus ransomware conocido (+8) + bonus EPSS por percentil (hasta +12).
-- KEV: 80 + ransomware conocido (+12) + EPSS.
-- ThreatFox: confianza de la fuente y tipo de amenaza (C2 pesa más).
+- KEV: misma fórmula unificada sobre base 62 (+25 KEV, +8 si ransomware conocido, +EPSS), con severidad mínima `high`.
+- ThreatFox: 35 + 0,4 × confianza (+8 si es C2).
 - URLhaus: URL activa pesa más que URL caída.
 - PhishStats: score de la fuente.
 - Ransomware.live y CISA Advisories: relevancia alta por naturaleza, con etiquetas de verificación.
