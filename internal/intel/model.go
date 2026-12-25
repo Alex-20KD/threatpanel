@@ -89,27 +89,27 @@ type Item struct {
 
 // KEVRecord is a CISA Known Exploited Vulnerabilities entry.
 type KEVRecord struct {
-	CVEID            string
-	Vendor           string
-	Product          string
-	Name             string
-	DateAdded        string
-	DueDate          string
-	KnownRansomware  string
-	Ransomware       bool
-	ShortDescription string
-	RequiredAction   string
-	Notes            string
-	CWEs             []string
-	CatalogVersion   string
+	CVEID            string   `json:"cve_id"`
+	Vendor           string   `json:"vendor"`
+	Product          string   `json:"product"`
+	Name             string   `json:"name"`
+	DateAdded        string   `json:"date_added"`
+	DueDate          string   `json:"due_date"`
+	KnownRansomware  string   `json:"known_ransomware"`
+	Ransomware       bool     `json:"ransomware"`
+	ShortDescription string   `json:"short_description"`
+	RequiredAction   string   `json:"required_action"`
+	Notes            string   `json:"notes"`
+	CWEs             []string `json:"cwes"`
+	CatalogVersion   string   `json:"catalog_version"`
 }
 
 // EPSSRecord is a FIRST EPSS score for one CVE.
 type EPSSRecord struct {
-	CVEID      string
-	Score      float64
-	Percentile float64
-	ScoredAt   string
+	CVEID      string  `json:"cve_id"`
+	Score      float64 `json:"score"`
+	Percentile float64 `json:"percentile"`
+	ScoredAt   string  `json:"scored_at"`
 }
 
 // Tactic is a MITRE ATT&CK tactic.

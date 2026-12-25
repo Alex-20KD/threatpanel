@@ -121,8 +121,10 @@ func (s *Store) ListKEV(query string, limit int) ([]intel.KEVRecord, int, error)
 	if q != "" {
 		like := "%" + escapeLike(strings.ToLower(q)) + "%"
 		where = `(lower(cve_id) LIKE ? ESCAPE '\' OR lower(vendor) LIKE ? ESCAPE '\'
-			OR lower(product) LIKE ? ESCAPE '\' OR lower(name) LIKE ? ESCAPE '\')`
-		args = append(args, like, like, like, like)
+			OR lower(product) LIKE ? ESCAPE '\' OR lower(name) LIKE ? ESCAPE '\'
+			OR lower(short_description) LIKE ? ESCAPE '\' OR lower(required_action) LIKE ? ESCAPE '\'
+			OR lower(known_ransomware) LIKE ? ESCAPE '\' OR lower(cwes_json) LIKE ? ESCAPE '\')`
+		args = append(args, like, like, like, like, like, like, like, like)
 	}
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM kev WHERE `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
