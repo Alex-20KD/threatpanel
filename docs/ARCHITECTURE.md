@@ -35,7 +35,13 @@ No hay broker de mensajes, cola externa, contenedor de aplicación ni base de da
 
 ### `cmd/threatpanel`
 
-Punto de entrada. Subcomandos previstos: `serve`, `doctor` y `version`. Flag `--config` y overrides de escucha/base de datos.
+Punto de entrada de un único binario con subcomandos `serve`, `doctor`, `version` y `help`.
+
+- `serve [--config archivo.yaml] [--listen host:puerto] [--db ruta.db]`: resuelve la configuración (`--config` → `THREATPANEL_CONFIG` → valores por defecto + entorno), aplica overrides de escucha/base de datos, valida, abre SQLite, crea el motor con los 11 conectores y el servidor HTTP, y arranca el planificador. Registra logs estructurados en `stderr` (sin secretos) con aviso si la autenticación está deshabilitada o si faltan credenciales de fuentes. Ante `SIGINT`/`SIGTERM` realiza un apagado ordenado: cierra primero los streams SSE y el servidor HTTP, espera al planificador y cierra la base de datos (con límite de 10 s para el drenado HTTP).
+- `doctor [--config archivo.yaml] [--db ruta.db]`: valida la configuración, abre la base de datos, crea el motor sin iniciar el planificador y muestra escucha, autenticación, sesión, retención, presencia del frontend embebido, una tabla de las 11 fuentes con estado, requisito de clave, credencial configurada/FALTA, variable de entorno e intervalo, y un resumen de estadísticas y catálogos. Nunca imprime contraseñas ni claves.
+- `version`: versión, commit y fecha inyectados por `-ldflags` (`-X main.version`, `-X main.commit`, `-X main.date`) y entorno de ejecución (`runtime.Version()`, SO/arquitectura).
+
+Códigos de salida: `0` correcto, `1` error de configuración/base de datos/arranque y `2` uso incorrecto o flags inválidos.
 
 ### `internal/config`
 
@@ -89,19 +95,19 @@ Flujo de un elemento nuevo:
 2. `UpsertItems` inserta o actualiza por `(source_id, external_id)`; calcula `fingerprint` y contadores de corroboración.
 3. Se evalúan reglas de vigilancia solo para elementos nuevos (no para el backfill histórico).
 4. Se recalculan prioridades de elementos CVE tras actualizar KEV/EPSS.
-5. Se emite `item`/`source`/`alert` por SSE.
+5. Se emite `items` (novedades), `source` (estado de la fuente), `alerts` (alertas generadas) y, cuando corresponde, `catalog` o `prune` por SSE.
 
 ### `internal/server`
 
-- Sirve la SPA embebida y los endpoints `/api/*`.
-- Autenticación local opcional por contraseña (`/api/auth/*`), sesión firmada con HMAC.
-- SSE en `/api/stream`.
-- Middleware de seguridad, compresión y límites.
+- Sirve la SPA embebida y los endpoints `/api/*` en el mismo origen.
+- Autenticación local opcional por contraseña (`/api/auth/*`), sesión firmada con HMAC-SHA256 en cookie `HttpOnly`/`SameSite=Lax` y límite de intentos fallidos por IP.
+- SSE en `/api/stream` con `retry: 3000`, evento `ready`, heartbeats y reenvío de los eventos del motor.
+- Middleware de seguridad y límites: CSP sin scripts inline ni recursos externos (`script-src 'self'`), cabeceras `nosniff`/`DENY`/`no-referrer`/COOP/CORP, `Cache-Control: no-store` en API, rechazo de mutaciones cross-site, JSON estricto con límites de tamaño y recuperación de panics. Los assets de Vite se sirven inmutables desde `/assets/*` y el resto de rutas del cliente caen a `index.html`; no hay compresión HTTP (el binario sirve ficheros locales pequeños y el SSE usa `X-Accel-Buffering: no`).
 - Endpoints documentados en [`API.md`](API.md).
 
 ### `internal/web`
 
-`go:embed` del build de `web/dist`. El frontend no necesita servidor Node en producción.
+`go:embed all:dist` del build de `web/dist`. El frontend (React + TypeScript + Vite) se compila a `internal/web/dist`, por lo que el binario no necesita servidor Node en producción ni descarga recursos de CDNs.
 
 ## Flujo de datos y normalización
 
