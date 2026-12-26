@@ -105,9 +105,25 @@ Flujo de un elemento nuevo:
 - Middleware de seguridad y límites: CSP sin scripts inline ni recursos externos (`script-src 'self'`), cabeceras `nosniff`/`DENY`/`no-referrer`/COOP/CORP, `Cache-Control: no-store` en API, rechazo de mutaciones cross-site, JSON estricto con límites de tamaño y recuperación de panics. Los assets de Vite se sirven inmutables desde `/assets/*` y el resto de rutas del cliente caen a `index.html`; no hay compresión HTTP (el binario sirve ficheros locales pequeños y el SSE usa `X-Accel-Buffering: no`).
 - Endpoints documentados en [`API.md`](API.md).
 
-### `internal/web`
+### `internal/web` y `web/`
 
-`go:embed all:dist` del build de `web/dist`. El frontend (React + TypeScript + Vite) se compila a `internal/web/dist`, por lo que el binario no necesita servidor Node en producción ni descarga recursos de CDNs.
+`internal/web/embed.go` hace `go:embed all:dist` del build de Vite. El frontend fuente vive en `web/` (React 19 + TypeScript + Vite 8) y se compila a `internal/web/dist`, por lo que el binario no necesita Node en producción ni descarga recursos de CDNs.
+
+Estructura de `web/`:
+
+- `vite.config.ts` con `build.outDir: '../internal/web/dist'`, `emptyOutDir: true`, `assetsDir: 'assets'` y proxy de desarrollo `/api` → `http://127.0.0.1:8787`; `tsconfig.json` estricto (`strict`, `noUnusedLocals`, `noUnusedParameters`, `verbatimModuleSyntax`).
+- `src/main.tsx` y `src/App.tsx`: montaje sin `StrictMode` (evita duplicar el SSE en desarrollo), comprobación inicial de `/api/auth/status`, pantalla de login si hay autenticación y logout con manejo de errores; providers `RouterProvider → LiveProvider → SourcesProvider → Layout → AppRoutes`.
+- `src/router.tsx`: router propio sobre History API con `navigate`, `Link`, query en URL y normalización de barra final.
+- `src/api.ts`: cliente `fetch` tipado con `ApiError`, `onUnauthorized` global y `AbortController`.
+- `src/hooks.ts`: `useDebouncedValue` y `useFetch`, que etiqueta cada snapshot con su clave para no mostrar datos de búsquedas anteriores, ignora respuestas fuera de secuencia y expone `reload(true)` para refrescar sin vaciar el contenido.
+- `src/live.tsx`: una única conexión `EventSource('/api/stream')` compartida; trata `ready`, `source`, `items`, `alerts`, `catalog` y `prune`, reconecta con `retry: 3000` del servidor y avisa a los suscriptores para resincronizar.
+- `src/sources.tsx`: contexto con las 11 fuentes y su estado reutilizado por el panel, el flujo, las fuentes y las reglas.
+- `src/components/`: `Layout` (navegación, badge de alertas sin leer, estado SSE, logout), `LoginPage`, `ui.tsx` (panel, badges, banners, paginación, estados vacíos, `CopyButton`, `ItemCard`) y `kev.tsx`.
+- `src/pages/`: `DashboardPage`, `StreamPage`, `ItemDetailPage`, `LookupPage`, `SourcesPage`, `KEVPage`, `AttackPage`, `AlertsPage`, `RulesPage` y `NotFoundPage`.
+- `src/format.ts` y `src/types.ts`: etiquetas en español, formateo `Intl` (`es-ES`), validación de URLs externas (`safeExternalUrl`, solo `http`/`https`), tipos de la API.
+- `src/styles.css`: tema oscuro completo, layout con sidebar fija en escritorio y barra superior, rejillas adaptativas, foco visible, `prefers-reduced-motion` y sin recursos externos (fuentes del sistema, iconos SVG inline).
+
+La SPA se sirve en el mismo origen que la API. El servidor aplica CSP (`script-src 'self'`, `style-src 'self' 'unsafe-inline'` solo para estilos de barras generados por React), cabeceras `nosniff`/`DENY`/`no-referrer`/COOP/CORP, `Cache-Control: public, max-age=31536000, immutable` para `/assets/*`, `no-cache` para `index.html`, fallback a `index.html` solo en rutas sin extensión (deep links) y 404 JSON para assets inexistentes. Todo texto de fuentes se renderiza escapado por React; los enlaces externos pasan por `safeExternalUrl`. Las pruebas de navegador se ejecutaron con Playwright/Chromium contra el binario real; el script vive fuera del repositorio como utilidad local.
 
 ## Flujo de datos y normalización
 
