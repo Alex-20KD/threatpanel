@@ -1,0 +1,45 @@
+[Unit]
+Description=ThreatPanel — panel autoalojado de inteligencia de amenazas
+Documentation=https://github.com/Alex-20KD/threatpanel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=threatpanel
+Group=threatpanel
+WorkingDirectory=/var/lib/threatpanel
+# Archivo opcional con variables (THREATPANEL_ADMIN_PASSWORD, claves de API...).
+# Debe ser legible solo por root y el grupo threatpanel (modo 0640).
+EnvironmentFile=-/etc/threatpanel/threatpanel.env
+ExecStart=/usr/local/bin/threatpanel serve --config /etc/threatpanel/config.yaml
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0077
+
+# Endurecimiento del servicio
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/threatpanel
+
+[Install]
+WantedBy=multi-user.target

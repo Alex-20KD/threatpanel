@@ -1,0 +1,88 @@
+# ThreatPanel — configuración de ejemplo (v1).
+#
+# Copia este archivo a config.local.yaml (ignorado por git) o a
+# /etc/threatpanel/config.yaml y ajusta los valores. Los campos desconocidos
+# se rechazan. Las variables de entorno tienen prioridad sobre el archivo:
+#   THREATPANEL_CONFIG, THREATPANEL_LISTEN, THREATPANEL_DB_PATH,
+#   THREATPANEL_ADMIN_PASSWORD, THREATPANEL_SESSION_SECRET,
+#   THREATPANEL_NVD_API_KEY, THREATPANEL_ABUSECH_AUTH_KEY,
+#   THREATPANEL_OTX_API_KEY, THREATPANEL_PHISHSTATS_API_KEY,
+#   THREATPANEL_RANSOMWARE_LIVE_API_KEY.
+#
+# No guardes contraseñas ni claves reales en este archivo de ejemplo.
+
+server:
+  # Loopback por defecto. Si escuchas fuera de 127.0.0.1/localhost/::1 es
+  # obligatorio definir auth.password (o THREATPANEL_ADMIN_PASSWORD).
+  listen: 127.0.0.1:8787
+
+auth:
+  # Contraseña local del panel. Vacía = sin autenticación (solo permitido en loopback).
+  password: ""
+  # Secreto HMAC-SHA256 para firmar la cookie de sesión (mínimo 16 caracteres).
+  # Si se deja vacío se genera uno aleatorio en cada arranque y las sesiones
+  # se invalidan al reiniciar. En producción usa THREATPANEL_SESSION_SECRET.
+  session_secret: ""
+
+storage:
+  # Ruta del archivo SQLite (modo WAL; se crean -wal y -shm junto a él).
+  path: ./data/threatpanel.db
+  # Retención de elementos, alertas y catálogos (1–3650 días; 90 por defecto).
+  retention_days: 90
+  # Retención de payloads crudos (0–retention_days; 0 = no conservarlos).
+  raw_retention_days: 14
+
+sources:
+  cisa_kev:
+    enabled: true
+    interval: 5m
+
+  nvd:
+    enabled: true
+    interval: 5m              # <5m exige api_key (límite de NVD sin clave)
+    initial_window_days: 30   # ventana de la carga inicial (1–120 días)
+    # api_key: ""             # recomendada; THREATPANEL_NVD_API_KEY
+
+  mitre_attack:
+    enabled: true
+    interval: 24h             # mínimo 6h; el catálogo cambia por release
+
+  epss:
+    enabled: true
+    interval: 24h             # mínimo 6h; snapshot diario
+
+  otx:
+    enabled: true
+    interval: 2m              # requiere clave; THREATPANEL_OTX_API_KEY
+    # api_key: ""
+
+  threatfox:
+    enabled: true
+    interval: 5m              # usa abusech.auth_key / THREATPANEL_ABUSECH_AUTH_KEY
+
+  urlhaus:
+    enabled: true
+    interval: 5m              # usa abusech.auth_key / THREATPANEL_ABUSECH_AUTH_KEY
+
+  malwarebazaar:
+    enabled: true
+    interval: 5m              # usa abusech.auth_key / THREATPANEL_ABUSECH_AUTH_KEY
+
+  phishstats:
+    enabled: true
+    interval: 90m             # clave opcional; THREATPANEL_PHISHSTATS_API_KEY
+    # api_key: ""
+
+  ransomware_live:
+    enabled: true
+    interval: 30m             # requiere clave; THREATPANEL_RANSOMWARE_LIVE_API_KEY
+    # api_key: ""
+
+  cisa_advisories:
+    enabled: true
+    interval: 15m
+
+  abusech:
+    # Auth-Key compartida por ThreatFox, URLhaus y MalwareBazaar.
+    # THREATPANEL_ABUSECH_AUTH_KEY
+    auth_key: ""

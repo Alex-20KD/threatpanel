@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Frontend, Go y binario
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Instalar dependencias del frontend
+        run: cd web && npm ci --no-audit --no-fund
+
+      - name: Compilar frontend (typecheck + Vite)
+        run: cd web && npm run build
+
+      - name: Comprobar formato Go
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Archivos Go sin gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Pruebas Go
+        run: go test -count=1 ./...
+
+      - name: Pruebas Go con detector de carreras
+        run: go test -race -count=1 ./...
+
+      - name: Compilar binario
+        run: make build

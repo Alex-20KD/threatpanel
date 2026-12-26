@@ -34,16 +34,18 @@ Este documento registra las 11 fuentes de la v1, cómo se accede a ellas, sus l�
 - `published_at` del flujo es `lastModified`; la fecha original se conserva en el detalle.
 
 ### 3. MITRE ATT&CK
-- TAXII 2.1: `https://attack-taxii.mitre.org/api/v21/`.
-- Colección Enterprise ATT&CK (`x-mitre-collection--1f5f1533-f617-4ca8-9ab4-6a02367fa019`).
-- Objetos solicitados: `attack-pattern` y `x-mitre-tactic` (882 objetos en la validación).
+- Descubrimiento TAXII 2.1: `https://attack-taxii.mitre.org/taxii2/` con cabecera `Accept: application/taxii+json;version=2.1`.
+- El descubrimiento devuelve los API roots (`/api/v21/attack-20.2`, ...). El conector elige la última release estable (ignora los roots con `beta`); en la validación del 25 de diciembre de 2026 la última era `attack-20.2`.
+- Se consulta la colección Enterprise (`x-mitre-collection--1f5f1533-f617-4ca8-9ab4-6a02367fa019`) con `match[type]=attack-pattern,x-mitre-tactic`: 882 objetos (867 técnicas/subtécnicas y 15 tácticas) en 2,9 MB.
+- El release se guarda como cursor: si no cambia, no se vuelve a descargar el catálogo. La API admite paginación (`more`/`next` cuando se usa `limit`), pero la petición sin `limit` devuelve el catálogo completo; el conector exige tácticas y técnicas no vacías para reemplazarlo.
 - Límite: 50 peticiones cada 10 minutos por IP. Se comprueba una vez al día; solo se descarga cuando cambia el release.
 - No se usa para alertas del flujo: alimenta el explorador de TTPs.
 
 ### 4. FIRST EPSS
-- Endpoint: `https://api.first.org/data/v1/epss`.
-- Se descarga el conjunto vigente completo (o por lotes de CVE) y se actualiza a diario.
-- Estado en la validación: 434.330 puntuaciones, fecha 2026-12-25.
+- Endpoint actual: `https://epss.empiricalsecurity.com/epss_scores-current.csv.gz` (redirige a `epss_scores-AAAA-MM-DD.csv.gz`; el cliente sigue la redirección).
+- Snapshot diario completo en CSV gzip (el conector acepta también CSV plano): comentario inicial `#model_version:...,score_date:...`, cabecera `cve,epss,percentile` y una fila por CVE.
+- Estado en la validación del 25 de diciembre de 2026: 434.330 puntuaciones, 3,0 MB comprimidos / 13,3 MB descomprimidos, `score_date:2026-12-25T12:00:20Z`.
+- Se descarga el conjunto vigente completo (límites: 128 MiB comprimido, 256 MiB descomprimido, mínimo 1.000 puntuaciones para aceptarlo) y se reemplaza de forma atómica. El `score_date` se guarda como fecha de puntuación y cursor.
 - Enriquecimiento de CVE; no es un flujo de eventos.
 
 ### 5. AlienVault OTX

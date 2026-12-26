@@ -69,7 +69,7 @@ El token es una sesión HMAC-SHA256 sin estado en servidor con caducidad de 24 h
 
 ### `POST /api/auth/logout`
 
-Sin cuerpo. Devuelve `200 {"ok":true}` y caduca la cookie (`Max-Age=0`). El token sigue siendo válido criptográficamente hasta su caducidad si alguien lo conservó; para invalidar sesiones inmediatamente hay que cambiar la contraseña o el secreto.
+Sin cuerpo. Devuelve `200 {"ok":true}` y caduca la cookie (`Max-Age=0`). El token sigue siendo válido criptográficamente hasta su caducidad si alguien lo conservó; para invalidar sesiones inmediatamente hay que rotar el secreto de sesión (`auth.session_secret`/`THREATPANEL_SESSION_SECRET`) y reiniciar. Cambiar solo la contraseña no invalida los tokens ya emitidos si el secreto de sesión no cambia; sin secreto configurado, reiniciar ya genera una clave nueva y los invalida.
 
 ## Modelo de elementos
 

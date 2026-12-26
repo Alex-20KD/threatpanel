@@ -171,7 +171,16 @@ El detalle del elemento muestra los factores que explican su puntuación.
 - WAL, `busy_timeout`, `foreign_keys=ON`, `synchronous=NORMAL`.
 - Retención por defecto: elementos normalizados 90 días; payloads originales 14 días; alertas y reglas permanecen; catálogos KEV/EPSS/ATT&CK se mantienen actualizados.
 - Los payloads originales se limitan en tamaño (se guarda un resumen truncado si exceden el límite) para evitar que feeds como PhishStats con HTML enorme inflen la base.
-- Copias de seguridad: parada breve + copia del archivo SQLite (o `VACUUM INTO` desde un comando futuro). Documentado en despliegue.
+- Copias de seguridad: `sqlite3 .backup`/`VACUUM INTO` en caliente o copia en frío con el servicio parado; procedimiento y restauración en [`DEPLOYMENT.md`](DEPLOYMENT.md).
+
+## Empaquetado, despliegue y CI
+
+- **`Makefile`**: `build` compila el frontend y el binario estático (`CGO_ENABLED=0`, `-trimpath`, `-ldflags` con `main.version` desde `git describe`, `main.commit` y `main.date`); `test` ejecuta `go vet`, `go test` y el build del frontend; `deps`, `frontend`, `dev-backend`, `dev-frontend`, `doctor` y `clean` cubren desarrollo y operación. El binario resultante es `bin/threatpanel`.
+- **`config.example.yaml`**: plantilla comentada de todas las claves YAML con los valores por defecto y las variables de entorno equivalentes; se valida con `threatpanel doctor`.
+- **`deploy/threatpanel.service`**: unidad systemd con usuario dedicado `threatpanel`, `WorkingDirectory=/var/lib/threatpanel`, `EnvironmentFile=-/etc/threatpanel/threatpanel.env`, `UMask=0077`, parada ordenada (`TimeoutStopSec=30s`) y endurecimiento (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`/`PrivateDevices`, `MemoryDenyWriteExecute`, `CapabilityBoundingSet=`, `RestrictAddressFamilies`, `ReadWritePaths=/var/lib/threatpanel`, etc.).
+- **`Dockerfile`** (multi-etapa): `node:26-alpine` compila la SPA, `golang:1.27-alpine` compila el binario estático con la SPA embebida y `alpine:3.23` aporta el runtime mínimo con `ca-certificates`/`tzdata`, usuario sin privilegios `app:app`, volumen `/data`, `HEALTHCHECK` contra `/api/health` y variables `THREATPANEL_LISTEN=0.0.0.0:8787`/`THREATPANEL_DB_PATH=/data/threatpanel.db` (exige `THREATPANEL_ADMIN_PASSWORD`). `.dockerignore` excluye artefactos locales, secretos y la base de datos. Admite `--read-only --tmpfs /tmp --cap-drop ALL`.
+- **`.github/workflows/ci.yml`**: en push a `main` y pull requests, con permisos de solo lectura, instala Node 26 y Go según `go.mod`, ejecuta `npm ci`, build del frontend, comprobación de `gofmt`, `go vet`, `go test`, `go test -race` y `make build`.
+- **Postura de red**: el binario escucha en `127.0.0.1` por defecto; para acceso remoto se coloca detrás de un proxy inverso TLS con `Host` original, `X-Forwarded-Proto` propio, SSE sin buffering y HSTS en el proxy. El binario no implementa TLS. Detalles y verificación en [`DEPLOYMENT.md`](DEPLOYMENT.md) y [`SECURITY.md`](SECURITY.md).
 
 ## Decisiones aplazadas
 

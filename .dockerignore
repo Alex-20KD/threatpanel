@@ -1,0 +1,16 @@
+.git
+.github
+.gitignore
+bin
+data
+web/node_modules
+web/dist
+internal/web/dist
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+config.local.yaml
+*.test
+*.out
