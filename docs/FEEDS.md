@@ -52,6 +52,7 @@ Este documento registra las 11 fuentes de la v1, cómo se accede a ellas, sus l�
 - Endpoint: `https://otx.alienvault.com/api/v1/pulses/subscribed`.
 - Cabecera `X-OTX-API-KEY`. Sin clave devuelve 403 `Authentication required`.
 - Solo devuelve pulsos suscritos por la cuenta: es necesario suscribirse a autores/pulsos relevantes en OTX para que haya contenido.
+- `attack_ids` puede venir como string (`"T1566"`) o como objeto (`{"id":"T1566","name":"..."}`); el conector acepta ambos formatos y deduplica los identificadores.
 - Se limita la paginación y el número de indicadores por pulso para controlar volumen.
 
 ### 6. abuse.ch ThreatFox

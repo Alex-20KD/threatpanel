@@ -294,6 +294,7 @@ export function DashboardPage() {
   const { status, lastEventAt } = useLiveMeta()
   const [selectedCode, setSelectedCode] = useState<string | null>(null)
   const [globeResetKey, setGlobeResetKey] = useState(0)
+  const [globePaused, setGlobePaused] = useState(false)
 
   useLiveEvents(['source', 'items', 'alerts', 'catalog', 'prune'], () => reload(true), {
     debounceMs: 600,
@@ -393,6 +394,7 @@ export function DashboardPage() {
                     selected={selectedCode}
                     onSelect={setSelectedCode}
                     resetKey={globeResetKey}
+                    paused={globePaused}
                   />
                   <div className="globe-stat">
                     <span className="globe-stat-label">Registros con país</span>
@@ -417,16 +419,35 @@ export function DashboardPage() {
                       <i className="geo-dot geo-dot-m" aria-hidden="true" />
                       Ambos
                     </span>
-                    <span className="globe-legend-hint">
-                      Arrastra el globo para girarlo · clic en un punto para seleccionar
+                    <span className="globe-legend-item">
+                      <i className="geo-dot geo-dot-trail" aria-hidden="true" />
+                      Trazas de ataque
                     </span>
-                    <button
-                      type="button"
-                      className="link-btn globe-reset"
-                      onClick={() => setGlobeResetKey((key) => key + 1)}
-                    >
-                      Centrar globo
-                    </button>
+                    <span className="globe-legend-hint">
+                      El globo gira solo y se detiene al pasar el ratón, arrastrarlo o seleccionar
+                      un país. Clic en un punto para seleccionar; el origen de las trazas es
+                      ilustrativo.
+                    </span>
+                    <div className="globe-controls">
+                      <button
+                        type="button"
+                        className="link-btn globe-reset"
+                        aria-pressed={globePaused}
+                        onClick={() => setGlobePaused((value) => !value)}
+                      >
+                        {globePaused ? 'Reanudar giro' : 'Pausar giro'}
+                      </button>
+                      <button
+                        type="button"
+                        className="link-btn globe-reset"
+                        onClick={() => {
+                          setGlobeResetKey((key) => key + 1)
+                          setGlobePaused(true)
+                        }}
+                      >
+                        Centrar globo
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -443,7 +464,8 @@ export function DashboardPage() {
                   </div>
                   <p className="geo-disclaimer">
                     País informado por la fuente: víctima en Ransomware.live y registro en
-                    PhishStats. No representa el origen del atacante.
+                    PhishStats. No representa el origen del atacante: las trazas animadas salen
+                    del borde del globo hacia el país reportado y su origen es ilustrativo.
                   </p>
 
                   {selectedCountry && (

@@ -101,6 +101,30 @@ func TestOTXConnector(t *testing.T) {
 	}
 }
 
+func TestOTXAttackIDsMixedFormats(t *testing.T) {
+	fixture := `{"count":1,"next":"","results":[
+	  {"id":"pulse-mixed","name":"Pulso mixto","modified":"2026-12-25T11:00:00",
+	   "attack_ids":["T1566",{"id":"T1059","name":"Command and Scripting Interpreter"},"T1566",null,""],
+	   "indicators":[]}
+	]}`
+	client, ts := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, fixture)
+	})
+	conn := NewOTX(client, "otx-key")
+	conn.url = ts.URL
+	res, err := conn.Fetch(context.Background(), Request{Now: testNow})
+	if err != nil {
+		t.Fatalf("fetch: %v", err)
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("expected 1 pulse, got %d", len(res.Items))
+	}
+	attacks, _ := res.Items[0].Details["attack_ids"].([]string)
+	if len(attacks) != 2 || attacks[0] != "T1566" || attacks[1] != "T1059" {
+		t.Fatalf("attack_ids=%v", res.Items[0].Details["attack_ids"])
+	}
+}
+
 func TestOTXMissingCredentials(t *testing.T) {
 	conn := NewOTX(&Client{HTTP: http.DefaultClient}, "")
 	if conn.HasCredentials() {

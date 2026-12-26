@@ -2827,6 +2827,48 @@ table.data.epss-table td {
   pointer-events: none;
 }
 
+/* Trazas de ataque: arco ilustrativo desde el borde del globo al país reportado. */
+.geo-attacks {
+  pointer-events: none;
+}
+
+.geo-attack-base {
+  fill: none;
+  stroke-width: 1.05;
+  stroke-linecap: round;
+  stroke-dasharray: 2.5 5;
+}
+
+.geo-attack-glow {
+  fill: none;
+  stroke-width: 5.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-opacity: 0.22;
+}
+
+.geo-attack-trail {
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.geo-attack-origin {
+  opacity: 0.9;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+
+.geo-attack-head {
+  filter: drop-shadow(0 0 4px currentColor);
+}
+
+.geo-attack-pulse,
+.geo-attack-impact {
+  fill: none;
+  stroke-width: 1.4;
+}
+
 .globe-stat {
   position: absolute;
   top: 0.15rem;
@@ -2923,6 +2965,21 @@ table.data.epss-table td {
 
 .geo-dot-m {
   background: linear-gradient(135deg, #ff5ca8 50%, #ffd166 50%);
+}
+
+.geo-dot-trail {
+  width: 13px;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(253, 230, 138, 0.2), #ff5ca8 55%, #ffd166);
+  box-shadow: 0 0 8px rgba(255, 92, 168, 0.45);
+}
+
+.globe-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.7rem;
+  align-items: center;
 }
 
 .globe-reset {

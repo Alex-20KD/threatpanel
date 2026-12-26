@@ -1,7 +1,9 @@
 package connectors
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -56,6 +58,31 @@ type otxPulse struct {
 type otxAttackID struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+}
+
+// UnmarshalJSON acepta tanto el objeto {"id":"T1566","name":"Phishing"} como
+// el string "T1566" que la API de OTX devuelve en attack_ids según el pulso.
+func (a *otxAttackID) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		*a = otxAttackID{}
+		return nil
+	}
+	if trimmed[0] == '"' {
+		var id string
+		if err := json.Unmarshal(trimmed, &id); err != nil {
+			return err
+		}
+		*a = otxAttackID{ID: strings.TrimSpace(id)}
+		return nil
+	}
+	type plain otxAttackID
+	var obj plain
+	if err := json.Unmarshal(trimmed, &obj); err != nil {
+		return err
+	}
+	*a = otxAttackID(obj)
+	return nil
 }
 
 type otxIndicator struct {
@@ -176,10 +203,17 @@ func (o *OTX) buildItem(p otxPulse, now time.Time) (intel.Item, bool) {
 	}
 	if len(p.AttackIDs) > 0 {
 		attacks := make([]string, 0, len(p.AttackIDs))
+		seenAttack := map[string]struct{}{}
 		for _, a := range p.AttackIDs {
-			if strings.TrimSpace(a.ID) != "" {
-				attacks = append(attacks, strings.TrimSpace(a.ID))
+			id := strings.TrimSpace(a.ID)
+			if id == "" {
+				continue
 			}
+			if _, dup := seenAttack[id]; dup {
+				continue
+			}
+			seenAttack[id] = struct{}{}
+			attacks = append(attacks, id)
 		}
 		if len(attacks) > 0 {
 			details["attack_ids"] = attacks
