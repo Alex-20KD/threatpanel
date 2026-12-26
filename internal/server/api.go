@@ -114,6 +114,15 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, stats)
 }
 
+func (s *Server) handleGeo(w http.ResponseWriter, r *http.Request) {
+	geo, err := s.engine.Geo()
+	if err != nil {
+		s.internalError(w, "agregado geográfico", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, geo)
+}
+
 func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 	states, err := s.engine.Sources()
 	if err != nil {

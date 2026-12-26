@@ -40,6 +40,16 @@ Los ritmos reflejan la cadencia real de cada fuente, su caché o sus cuotas. El 
 
 Más detalle en [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/API.md`](docs/API.md) y [`docs/SECURITY.md`](docs/SECURITY.md).
 
+## Panel
+
+La interfaz sigue un tema oscuro violeta/magenta tipo centro de mando, responsive y sin recursos externos:
+
+- **Monitor global (`/`)**: 8 indicadores reales (eventos, CVE NVD, ransomware, phishing, KEV, EPSS, alertas sin leer y salud de fuentes), relojes por zona horaria, estado LIVE del SSE, globo mundial offline y ranking de países, además del radar priorizado, la salud de las fuentes, la severidad en 24 h y el triage.
+- **Mapa honesto**: el globo usa `world-atlas`/`d3-geo`/`topojson-client` empaquetados en el bundle y solo representa el país informado por la fuente: víctima en Ransomware.live y país del registro en PhishStats. No es el origen del atacante ni una geolocalización por IP; los registros sin país válido se contabilizan aparte.
+- **Resto de vistas**: flujo con filtros y paginación, detalle con procedencia/corroboración/triage, búsqueda IOC/CVE, catálogo KEV, explorador ATT&CK, alertas internas, reglas de vigilancia y estado de fuentes.
+
+Detalles técnicos y criterios del rediseño en [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) y [`docs/API.md`](docs/API.md).
+
 ## Inicio rápido
 
 Requisitos: Go 1.27+, Node.js 22+ y npm.

@@ -189,6 +189,11 @@ func (e *Engine) Stats() (store.Stats, error) {
 	return e.store.Stats(e.nowUTC())
 }
 
+// Geo returns the country-level summary computed from persisted items.
+func (e *Engine) Geo() (store.GeoSummary, error) {
+	return e.store.GeoSummary(e.nowUTC())
+}
+
 func credentialMessage(st intel.SourceState) string {
 	env := strings.TrimSpace(st.CredentialEnv)
 	if env == "" {

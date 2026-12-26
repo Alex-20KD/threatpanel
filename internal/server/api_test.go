@@ -138,6 +138,10 @@ func TestStatsAndSourcesEndpoints(t *testing.T) {
 	if stats.BySeverity[intel.SeverityCritical] != 1 || stats.BySeverity[intel.SeverityHigh] != 2 || stats.BySeverity[intel.SeverityMedium] != 1 {
 		t.Fatalf("BySeverity inesperado: %+v", stats.BySeverity)
 	}
+	if stats.BySource[engine.SourcePhishStats] != 1 || stats.BySource[engine.SourceURLhaus] != 1 ||
+		stats.BySource[engine.SourceNVD] != 1 || stats.BySource[engine.SourceCISAAdvisories] != 1 {
+		t.Fatalf("BySource inesperado: %+v", stats.BySource)
+	}
 	if stats.Triage[intel.TriageNew] != 4 {
 		t.Fatalf("Triage inesperado: %+v", stats.Triage)
 	}
@@ -1269,4 +1273,61 @@ func TestPruneEndpoint(t *testing.T) {
 	if stats.ItemsTotal != 2 {
 		t.Fatalf("ItemsTotal tras poda=%d", stats.ItemsTotal)
 	}
+}
+
+func TestGeoEndpoint(t *testing.T) {
+	t.Run("vacío", func(t *testing.T) {
+		env := newTestEnv(t, nil)
+		h := env.startHTTP(t)
+
+		resp, body := h.get(t, "/api/geo")
+		expectStatus(t, resp, body, http.StatusOK)
+		geo := decodeJSONBody[store.GeoSummary](t, body)
+		if !geo.GeneratedAt.Equal(testNow) || geo.Countries == nil || len(geo.Countries) != 0 {
+			t.Fatalf("geo vacío inesperado: %+v", geo)
+		}
+		if geo.RecordsTotal != 0 || geo.RecordsWithCountry != 0 || geo.RecordsWithoutCountry != 0 ||
+			geo.Ransomware != 0 || geo.Phishing != 0 {
+			t.Fatalf("contadores vacíos inesperados: %+v", geo)
+		}
+	})
+
+	t.Run("agregado real", func(t *testing.T) {
+		env := newTestEnv(t, nil)
+		h := env.startHTTP(t)
+
+		seedGeo := func(source, ext, title string, at time.Time, details map[string]any) {
+			t.Helper()
+			it := sampleItem(source, ext, title, intel.TypeVulnerability, "", intel.SeverityHigh, 60, at, nil, nil, nil)
+			it.Details = details
+			env.seedItem(source, it)
+		}
+		recent := testNow.Add(-2 * time.Hour)
+		old := testNow.Add(-50 * time.Hour)
+		seedGeo(engine.SourceRansomwareLive, "rl-us", "Víctima US", recent, map[string]any{"country": "us"})
+		seedGeo(engine.SourceRansomwareLive, "rl-old", "Víctima US antigua", old, map[string]any{"country": "US"})
+		seedGeo(engine.SourceRansomwareLive, "rl-none", "Víctima sin país", recent, map[string]any{"country": ""})
+		seedGeo(engine.SourcePhishStats, "ph-br", "Phishing BR", testNow.Add(-3*time.Hour), map[string]any{"countrycode": "BR", "countryname": "Brazil"})
+		seedGeo(engine.SourcePhishStats, "ph-bad", "Phishing inválido", recent, map[string]any{"countrycode": "123"})
+
+		resp, body := h.get(t, "/api/geo")
+		expectStatus(t, resp, body, http.StatusOK)
+		geo := decodeJSONBody[store.GeoSummary](t, body)
+		if !geo.GeneratedAt.Equal(testNow) {
+			t.Fatalf("GeneratedAt=%v, se esperaba %v", geo.GeneratedAt, testNow)
+		}
+		if geo.RecordsTotal != 5 || geo.RecordsWithCountry != 3 || geo.RecordsWithoutCountry != 2 {
+			t.Fatalf("records total=%d with=%d without=%d", geo.RecordsTotal, geo.RecordsWithCountry, geo.RecordsWithoutCountry)
+		}
+		if geo.Ransomware != 2 || geo.Phishing != 1 || len(geo.Countries) != 2 {
+			t.Fatalf("geo=%+v", geo)
+		}
+		if geo.Countries[0].Code != "US" || geo.Countries[0].Name != "Estados Unidos" ||
+			geo.Countries[0].Ransomware != 2 || geo.Countries[0].Total != 2 || geo.Countries[0].Items24h != 1 {
+			t.Fatalf("US=%+v", geo.Countries[0])
+		}
+		if geo.Countries[1].Code != "BR" || geo.Countries[1].Phishing != 1 || geo.Countries[1].Items24h != 1 {
+			t.Fatalf("BR=%+v", geo.Countries[1])
+		}
+	})
 }

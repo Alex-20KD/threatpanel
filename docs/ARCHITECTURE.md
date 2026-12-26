@@ -84,6 +84,7 @@ Acceso a SQLite. Esquema embebido con migraciones idempotentes. Tablas principal
 - `kev`, `epss`, `techniques`, `tactics`: catálogos y enriquecimiento.
 - `watch_rules`, `alerts`: vigilancia interna.
 - `settings`: metadatos internos (incluido `schema_version`).
+- Agregados de lectura: `Stats` (incluye `BySource` de 24 h para los KPIs) y `GeoSummary`, que resume `ransomware_live` (`details.country`, país de la víctima) y `phishstats` (`details.countrycode`, país del registro) con código ISO alpha-2 normalizado y contadores de registros sin país. No hay tablas ni columnas nuevas para el mapa.
 
 ### `internal/engine`
 
@@ -118,12 +119,23 @@ Estructura de `web/`:
 - `src/hooks.ts`: `useDebouncedValue` y `useFetch`, que etiqueta cada snapshot con su clave para no mostrar datos de búsquedas anteriores, ignora respuestas fuera de secuencia y expone `reload(true)` para refrescar sin vaciar el contenido.
 - `src/live.tsx`: una única conexión `EventSource('/api/stream')` compartida; trata `ready`, `source`, `items`, `alerts`, `catalog` y `prune`, reconecta con `retry: 3000` del servidor y avisa a los suscriptores para resincronizar.
 - `src/sources.tsx`: contexto con las 11 fuentes y su estado reutilizado por el panel, el flujo, las fuentes y las reglas.
-- `src/components/`: `Layout` (navegación, badge de alertas sin leer, estado SSE, logout), `LoginPage`, `ui.tsx` (panel, badges, banners, paginación, estados vacíos, `CopyButton`, `ItemCard`) y `kev.tsx`.
-- `src/pages/`: `DashboardPage`, `StreamPage`, `ItemDetailPage`, `LookupPage`, `SourcesPage`, `KEVPage`, `AttackPage`, `AlertsPage`, `RulesPage` y `NotFoundPage`.
+- `src/components/`: `Layout` (navegación, badge de alertas sin leer, estado SSE, logout), `LoginPage`, `ui.tsx` (panel, badges, banners, paginación, estados vacíos, `CopyButton`, `ItemCard`), `kev.tsx` y `GeoGlobe.tsx` (globo ortotrófico SVG offline con `d3-geo`, `topojson-client` y `world-atlas` empaquetado en el bundle; arrastre, selección por marcador o ranking, etiqueta accesible y leyenda honesta).
+- `src/pages/`: `DashboardPage` (centro de mando «01 · Monitor global»), `StreamPage`, `ItemDetailPage`, `LookupPage`, `SourcesPage`, `KEVPage`, `AttackPage`, `AlertsPage`, `RulesPage` y `NotFoundPage`.
+- `src/countryGeo.ts`: tabla alpha-2 → ISO numérico, latitud y longitud para relacionar la API con el atlas mundial, generada a partir de `world-countries`; los nombres de país en español viven en `internal/store/countries.go`.
 - `src/format.ts` y `src/types.ts`: etiquetas en español, formateo `Intl` (`es-ES`), validación de URLs externas (`safeExternalUrl`, solo `http`/`https`), tipos de la API.
-- `src/styles.css`: tema oscuro completo, layout con sidebar fija en escritorio y barra superior, rejillas adaptativas, foco visible, `prefers-reduced-motion` y sin recursos externos (fuentes del sistema, iconos SVG inline).
+- `src/styles.css`: tema oscuro violeta/magenta con fondo estrellado CSS, paneles glass, layout con sidebar fija en escritorio y barra superior, estilos del centro de mando (globo, ranking de países, 8 KPIs), rejillas adaptativas, foco visible, `prefers-reduced-motion` y sin recursos externos (fuentes del sistema, iconos SVG inline).
 
-La SPA se sirve en el mismo origen que la API. El servidor aplica CSP (`script-src 'self'`, `style-src 'self' 'unsafe-inline'` solo para estilos de barras generados por React), cabeceras `nosniff`/`DENY`/`no-referrer`/COOP/CORP, `Cache-Control: public, max-age=31536000, immutable` para `/assets/*`, `no-cache` para `index.html`, fallback a `index.html` solo en rutas sin extensión (deep links) y 404 JSON para assets inexistentes. Todo texto de fuentes se renderiza escapado por React; los enlaces externos pasan por `safeExternalUrl`. Las pruebas de navegador se ejecutaron con Playwright/Chromium contra el binario real; el script vive fuera del repositorio como utilidad local.
+La SPA se sirve en el mismo origen que la API. El servidor aplica CSP (`script-src 'self'`, `style-src 'self' 'unsafe-inline'` solo para estilos de barras y rellenos del globo generados por React), cabeceras `nosniff`/`DENY`/`no-referrer`/COOP/CORP, `Cache-Control: public, max-age=31536000, immutable` para `/assets/*`, `no-cache` para `index.html`, fallback a `index.html` solo en rutas sin extensión (deep links) y 404 JSON para assets inexistentes. Todo texto de fuentes se renderiza escapado por React; los enlaces externos pasan por `safeExternalUrl`. Las pruebas de navegador se ejecutaron con Playwright/Chromium contra el binario real; el script vive fuera del repositorio como utilidad local.
+
+#### Monitor global y mapa de países
+
+El panel de inicio es un centro de mando que combina:
+
+- **8 KPIs reales** a partir de `/api/stats`: eventos en 24 h, CVE de NVD, víctimas de ransomware y registros de phishing (usando `by_source`), catálogo KEV, EPSS, alertas sin leer y salud de las fuentes. Si una fuente de las tres primeras no tiene datos en 24 h y está deshabilitada, pendiente o sin credencial, la tarjeta muestra «—» y el motivo en lugar de un 0 engañoso.
+- **Relojes por zona horaria** (`Intl.DateTimeFormat`, aislados en un componente para no re-renderizar el panel cada segundo) y estado LIVE del SSE.
+- **Globo mundial offline** construido con `world-atlas` (`countries-110m.json`), `topojson-client` y `d3-geo`; no descarga teselas, fuentes ni scripts. Los marcadores y el sombreado de países solo usan `/api/geo`: países de víctimas reportadas por Ransomware.live y países de registros de PhishStats. La leyenda, el aviso del panel, la etiqueta ARIA y los títulos de marcador dejan claro que es el país informado por la fuente y **no el origen del atacante**. Los registros sin código de país válido se muestran aparte como «sin país» y no se colocan en el mapa.
+- **Ranking de países** como alternativa textual y accesible al globo, con selección sincronizada (fila ↔ marcador ↔ país resaltado) y botón para centrar la vista.
+- **Radar priorizado**, salud de las fuentes, distribución de severidad en 24 h y triage.
 
 ## Flujo de datos y normalización
 

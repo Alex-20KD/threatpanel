@@ -114,6 +114,7 @@ Resumen para el panel:
   "items_7d": 420,
   "by_severity": {"critical": 3, "high": 20, "medium": 40, "low": 22},
   "by_type": {"vulnerability": 50, "phishing": 35},
+  "by_source": {"nvd": 22, "phishstats": 18, "ransomware_live": 12},
   "triage": {"new": 1100, "reviewing": 10, "relevant": 60, "dismissed": 30},
   "alerts_total": 12,
   "alerts_unread": 4,
@@ -132,7 +133,42 @@ Resumen para el panel:
 }
 ```
 
-`by_severity` y `by_type` cubren los elementos publicados en las últimas 24 horas; `triage` cubre todos los elementos retenidos. Los mapas siempre existen (pueden estar vacíos). `last_item_at` se omite si no hay elementos.
+`by_severity`, `by_type` y `by_source` cubren los elementos publicados en las últimas 24 horas; `triage` cubre todos los elementos retenidos. `by_source` agrupa los elementos de 24 h por `source_id` (solo aparecen las fuentes con algún elemento en esa ventana). Los mapas siempre existen (pueden estar vacíos). `last_item_at` se omite si no hay elementos.
+
+### `GET /api/geo`
+
+Resumen geográfico para el monitor global. Solo consulta los elementos retenidos de las dos fuentes que aportan país:
+
+- `ransomware_live`: `details.country` es el **país de la víctima** reportada.
+- `phishstats`: `details.countrycode` es el país asociado al registro de phishing.
+
+El código se normaliza a ISO 3166-1 alpha-2 en mayúsculas (dos letras); los registros sin país válido no se descartan, se contabilizan en `records_without_country`. **No representa el origen del atacante** ni se infiere geolocalización por IP.
+
+```json
+{
+  "generated_at": "2026-12-25T12:00:00Z",
+  "countries": [
+    {
+      "code": "US",
+      "name": "Estados Unidos",
+      "ransomware": 2,
+      "phishing": 1,
+      "total": 3,
+      "items_24h": 3,
+      "last_at": "2026-12-25T09:10:00Z"
+    }
+  ],
+  "records_total": 19,
+  "records_with_country": 17,
+  "records_without_country": 2,
+  "ransomware": 9,
+  "phishing": 8
+}
+```
+
+- `countries`: países con al menos un registro con código válido, ordenados por `total` descendente, luego `ransomware` descendente y luego `code`; `name` es el nombre en español y `last_at` se omite si no hay fecha de publicación.
+- `ransomware` y `phishing` de cada país cuentan registros con país válido; `items_24h` cuenta los publicados en las últimas 24 h.
+- `records_total`, `records_with_country` y `records_without_country` cubren todos los elementos retenidos de `ransomware_live` y `phishstats`. `ransomware` y `phishing` de la raíz son totales retenidos con país válido.
 
 ### `GET /api/sources`
 

@@ -139,6 +139,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 
 	mux.HandleFunc("GET /api/stats", s.requireAuth(s.handleStats))
+	mux.HandleFunc("GET /api/geo", s.requireAuth(s.handleGeo))
 	mux.HandleFunc("GET /api/sources", s.requireAuth(s.handleSources))
 	mux.HandleFunc("POST /api/sources/{id}/poll", s.requireAuth(s.handleSourcePoll))
 	mux.HandleFunc("GET /api/items", s.requireAuth(s.handleItems))

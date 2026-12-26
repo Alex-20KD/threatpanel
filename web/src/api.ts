@@ -1,6 +1,7 @@
 import type {
   AlertListResponse,
   AuthStatus,
+  GeoSummary,
   IOCLookup,
   Item,
   ItemDetail,
@@ -144,6 +145,10 @@ export const api = {
 
   stats(signal?: AbortSignal): Promise<Stats> {
     return apiRequest<Stats>('/api/stats', { signal })
+  },
+
+  geo(signal?: AbortSignal): Promise<GeoSummary> {
+    return apiRequest<GeoSummary>('/api/geo', { signal })
   },
 
   sources(signal?: AbortSignal): Promise<ListResponse<SourceState>> {

@@ -175,6 +175,7 @@ export interface Stats {
   items_7d: number
   by_severity: Record<string, number>
   by_type: Record<string, number>
+  by_source: Record<string, number>
   triage: Record<string, number>
   alerts_total: number
   alerts_unread: number
@@ -190,6 +191,26 @@ export interface Stats {
   sources_disabled: number
   sources_pending: number
   last_item_at?: string
+}
+
+export interface GeoCountry {
+  code: string
+  name: string
+  ransomware: number
+  phishing: number
+  total: number
+  items_24h: number
+  last_at?: string
+}
+
+export interface GeoSummary {
+  generated_at: string
+  countries: GeoCountry[]
+  records_total: number
+  records_with_country: number
+  records_without_country: number
+  ransomware: number
+  phishing: number
 }
 
 export interface ListResponse<T> {

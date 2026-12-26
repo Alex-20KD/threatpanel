@@ -122,6 +122,7 @@ func TestProtectedEndpointsRequireAuth(t *testing.T) {
 		body   string
 	}{
 		{http.MethodGet, "/api/stats", ""},
+		{http.MethodGet, "/api/geo", ""},
 		{http.MethodGet, "/api/sources", ""},
 		{http.MethodPost, "/api/sources/phishstats/poll", ""},
 		{http.MethodGet, "/api/items", ""},

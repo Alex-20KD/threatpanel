@@ -341,6 +341,7 @@ type Stats struct {
 	Items7d                 int64            `json:"items_7d"`
 	BySeverity              map[string]int64 `json:"by_severity"`
 	ByType                  map[string]int64 `json:"by_type"`
+	BySource                map[string]int64 `json:"by_source"`
 	Triage                  map[string]int64 `json:"triage"`
 	AlertsTotal             int64            `json:"alerts_total"`
 	AlertsUnread            int64            `json:"alerts_unread"`
@@ -358,13 +359,14 @@ type Stats struct {
 	LastItemAt              *time.Time       `json:"last_item_at,omitempty"`
 }
 
-// Stats computes the dashboard summary. BySeverity and ByType cover the last
-// 24 hours of published items; Triage covers all retained items.
+// Stats computes the dashboard summary. BySeverity, ByType and BySource cover
+// the last 24 hours of published items; Triage covers all retained items.
 func (s *Store) Stats(now time.Time) (Stats, error) {
 	st := Stats{
 		GeneratedAt: now.UTC(),
 		BySeverity:  map[string]int64{},
 		ByType:      map[string]int64{},
+		BySource:    map[string]int64{},
 		Triage:      map[string]int64{},
 	}
 	cutoff24 := fmtTime(now.Add(-24 * time.Hour))
@@ -383,6 +385,9 @@ func (s *Store) Stats(now time.Time) (Stats, error) {
 		return st, err
 	}
 	if err := s.groupCounts(`SELECT type, COUNT(*) FROM items WHERE published_at >= ? GROUP BY type`, cutoff24, st.ByType); err != nil {
+		return st, err
+	}
+	if err := s.groupCounts(`SELECT source_id, COUNT(*) FROM items WHERE published_at >= ? GROUP BY source_id`, cutoff24, st.BySource); err != nil {
 		return st, err
 	}
 	if err := s.groupCounts(`SELECT triage_status, COUNT(*) FROM items GROUP BY triage_status`, "", st.Triage); err != nil {

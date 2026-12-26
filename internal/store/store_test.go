@@ -514,7 +514,7 @@ func TestSourceStatesAndStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stats: %v", err)
 	}
-	if stats.ItemsTotal != 1 || stats.Items24h != 1 || stats.BySeverity["high"] != 1 || stats.ByType[intel.TypePhishing] != 1 {
+	if stats.ItemsTotal != 1 || stats.Items24h != 1 || stats.BySeverity["high"] != 1 || stats.ByType[intel.TypePhishing] != 1 || stats.BySource["phishstats"] != 1 {
 		t.Fatalf("stats=%+v", stats)
 	}
 	if stats.SourcesTotal != 4 || stats.SourcesOK != 1 || stats.SourcesPending != 3 {
@@ -522,5 +522,85 @@ func TestSourceStatesAndStats(t *testing.T) {
 	}
 	if stats.LastItemAt == nil || !stats.LastItemAt.Equal(t0) {
 		t.Fatalf("last item=%v", stats.LastItemAt)
+	}
+}
+
+func TestGeoSummary(t *testing.T) {
+	st := newTestStore(t)
+	if err := st.UpsertSources([]intel.SourceMeta{{
+		ID: "ransomware_live", Name: "Ransomware.live", Category: "ransomware",
+		FeedKind: "stream", SortOrder: 5, Enabled: true, Interval: 30 * time.Minute,
+	}}, t0); err != nil {
+		t.Fatalf("registrar ransomware_live: %v", err)
+	}
+	seed := func(source, ext, title string, at time.Time, details map[string]any) {
+		t.Helper()
+		it := intel.Item{
+			SourceID:    source,
+			ExternalID:  ext,
+			Type:        intel.TypeVulnerability,
+			Title:       title,
+			PublishedAt: at,
+			Severity:    intel.SeverityMedium,
+			BaseScore:   40,
+			Priority:    40,
+			Details:     details,
+		}
+		if _, err := st.UpsertItems(source, []intel.Item{it}, t0); err != nil {
+			t.Fatalf("upsert %s/%s: %v", source, ext, err)
+		}
+	}
+	recentUS := t0.Add(-1 * time.Hour)
+	oldUS := t0.Add(-48 * time.Hour)
+	recentBR := t0.Add(-2 * time.Hour)
+	oldBR := t0.Add(-72 * time.Hour)
+
+	seed("ransomware_live", "rl-1", "Víctima US reciente", recentUS, map[string]any{"country": " us "})
+	seed("ransomware_live", "rl-2", "Víctima US antigua", oldUS, map[string]any{"country": "US"})
+	seed("ransomware_live", "rl-3", "Víctima sin país", recentUS, map[string]any{"country": ""})
+	seed("phishstats", "ph-1", "Phishing BR reciente", recentBR, map[string]any{"countrycode": "br", "countryname": "Brazil"})
+	seed("phishstats", "ph-2", "Phishing BR antiguo", oldBR, map[string]any{"countrycode": "BR"})
+	seed("phishstats", "ph-3", "Phishing país inválido", recentBR, map[string]any{"countrycode": "BRA"})
+	// Otras fuentes no aportan país al mapa aunque tengan detalles.
+	seed("nvd", "nvd-1", "CVE sin país", recentUS, map[string]any{"country": "US"})
+
+	geo, err := st.GeoSummary(t0)
+	if err != nil {
+		t.Fatalf("geo summary: %v", err)
+	}
+	if !geo.GeneratedAt.Equal(t0) {
+		t.Fatalf("GeneratedAt=%v", geo.GeneratedAt)
+	}
+	if geo.RecordsTotal != 6 || geo.RecordsWithCountry != 4 || geo.RecordsWithoutCountry != 2 {
+		t.Fatalf("records=%d with=%d without=%d", geo.RecordsTotal, geo.RecordsWithCountry, geo.RecordsWithoutCountry)
+	}
+	if geo.Ransomware != 2 || geo.Phishing != 2 {
+		t.Fatalf("ransomware=%d phishing=%d", geo.Ransomware, geo.Phishing)
+	}
+	if len(geo.Countries) != 2 {
+		t.Fatalf("countries=%+v", geo.Countries)
+	}
+	us, br := geo.Countries[0], geo.Countries[1]
+	if us.Code != "US" || us.Name != "Estados Unidos" || us.Ransomware != 2 || us.Phishing != 0 || us.Total != 2 || us.Items24h != 1 {
+		t.Fatalf("US=%+v", us)
+	}
+	if us.LastAt == nil || !us.LastAt.Equal(recentUS) {
+		t.Fatalf("US.LastAt=%v, se esperaba %v", us.LastAt, recentUS)
+	}
+	if br.Code != "BR" || br.Name != "Brasil" || br.Ransomware != 0 || br.Phishing != 2 || br.Total != 2 || br.Items24h != 1 {
+		t.Fatalf("BR=%+v", br)
+	}
+	if br.LastAt == nil || !br.LastAt.Equal(recentBR) {
+		t.Fatalf("BR.LastAt=%v, se esperaba %v", br.LastAt, recentBR)
+	}
+
+	// Sin registros: lista vacía (nunca nil) y contadores a cero.
+	empty := newTestStore(t)
+	geoEmpty, err := empty.GeoSummary(t0)
+	if err != nil {
+		t.Fatalf("geo vacío: %v", err)
+	}
+	if geoEmpty.Countries == nil || len(geoEmpty.Countries) != 0 || geoEmpty.RecordsTotal != 0 {
+		t.Fatalf("geo vacío=%+v", geoEmpty)
 	}
 }
