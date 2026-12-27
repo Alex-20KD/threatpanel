@@ -424,9 +424,8 @@ export function DashboardPage() {
                       Trazas de ataque
                     </span>
                     <span className="globe-legend-hint">
-                      El globo gira solo y se detiene al pasar el ratón, arrastrarlo o seleccionar
-                      un país. Clic en un punto para seleccionar; el origen de las trazas es
-                      ilustrativo.
+                      El globo gira solo incluso al pasar el ratón o arrastrarlo; clic en un punto
+                      para seleccionar. El origen de las trazas es ilustrativo.
                     </span>
                     <div className="globe-controls">
                       <button
@@ -440,10 +439,7 @@ export function DashboardPage() {
                       <button
                         type="button"
                         className="link-btn globe-reset"
-                        onClick={() => {
-                          setGlobeResetKey((key) => key + 1)
-                          setGlobePaused(true)
-                        }}
+                        onClick={() => setGlobeResetKey((key) => key + 1)}
                       >
                         Centrar globo
                       </button>

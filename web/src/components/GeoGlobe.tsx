@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,18 +22,23 @@ const CENTER_Y = HEIGHT / 2
 const RADIUS = 218
 const INITIAL_ROTATION: [number, number] = [28, -16]
 const MAX_LAT = 72
+const TAU = Math.PI * 2
 
-// Rotación automática: una vuelta completa tarda algo menos de dos minutos.
-const AUTO_ROTATE_DEG_PER_SEC = 3.2
-const FRAME_INTERVAL_MS = 33
+// Rotación automática: una vuelta completa tarda unos 100 segundos. El bucle
+// va a ~60 fps y nunca se pausa al pasar el ratón, arrastrar o seleccionar.
+const AUTO_ROTATE_DEG_PER_SEC = 3.6
+const FRAME_INTERVAL_MS = 16
+const INERTIA_TAU_SECONDS = 0.85
+const MAX_INERTIA_DEG_PER_SEC = 300
 
 // Trazas de ataque ilustrativas: llegan desde el borde del globo al país
 // reportado (las fuentes no publican el país de origen del atacante).
-const MAX_ATTACKS = 6
-const ATTACK_ACTIVE_FRACTION = 0.6
-const ATTACK_MIN_PERIOD = 4.8
-const ATTACK_PERIOD_SPREAD = 1.8
-const ATTACK_TRAIL_LENGTH = 0.34
+const MAX_ATTACKS = 8
+const ATTACK_ACTIVE_FRACTION = 0.62
+const ATTACK_MIN_PERIOD = 3.9
+const ATTACK_PERIOD_SPREAD = 1.7
+const ATTACK_TAIL_LENGTH = 0.34
+const ATTACK_HEAD_LENGTH = 0.16
 
 type AttackKind = 'ransomware' | 'phishing' | 'mixed'
 
@@ -45,6 +51,7 @@ const ARC_COLORS: Record<AttackKind, string> = {
 const topology = worldTopology as unknown as Topology
 const countriesObject = topology.objects.countries as GeometryCollection
 const world = feature(topology, countriesObject) as FeatureCollection<Geometry, { name?: string }>
+const GRATICULE = geoGraticule10()
 
 // El atlas world-atlas identifica los países con su código numérico ISO 3166-1.
 // Construimos el índice inverso para relacionarlo con los códigos alpha-2 de la API.
@@ -85,12 +92,23 @@ interface AttackArc {
   fullPath: string
 }
 
+interface ArcSpark {
+  x: number
+  y: number
+  r: number
+  opacity: number
+}
+
 interface ArcView {
-  trailPath: string | null
-  arrow: string | null
-  impact: { radius: number; opacity: number } | null
-  launch: { radius: number; opacity: number } | null
   baseOpacity: number
+  headTrailPath: string | null
+  tailTrailPath: string | null
+  arrow: string | null
+  head: Point | null
+  sparks: ArcSpark[]
+  launch: { radius: number; opacity: number } | null
+  impactRings: Array<{ radius: number; opacity: number }>
+  impactFlash: { radius: number; opacity: number } | null
 }
 
 // isVisible usa la distancia angular entre el centro visible del globo y un
@@ -134,6 +152,10 @@ function wrapLongitude(value: number): number {
   return ((((value + 180) % 360) + 360) % 360) - 180
 }
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value))
+}
+
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -146,6 +168,89 @@ function usePrefersReducedMotion(): boolean {
     return () => query.removeEventListener('change', onChange)
   }, [])
   return reduced
+}
+
+// La base del globo (océano, retícula, países y sombreado) se dibuja en un
+// canvas: regenerar 177 trazados SVG por fotograma limitaba el giro a ~18 fps.
+// Los marcadores y las trazas siguen en una capa SVG interactiva encima.
+function drawGlobeBase(
+  ctx: CanvasRenderingContext2D,
+  projection: ReturnType<typeof geoOrthographic>,
+  byCode: Map<string, GeoCountry>,
+  selected: string | null,
+  maxTotal: number,
+) {
+  ctx.clearRect(0, 0, WIDTH, HEIGHT)
+
+  const ocean = ctx.createRadialGradient(198, 164, 0, 198, 164, RADIUS * 1.45)
+  ocean.addColorStop(0, 'rgba(109, 40, 217, 0.85)')
+  ocean.addColorStop(0.46, 'rgba(59, 20, 133, 0.92)')
+  ocean.addColorStop(1, '#120621')
+  ctx.beginPath()
+  ctx.arc(CENTER_X, CENTER_Y, RADIUS, 0, TAU)
+  ctx.fillStyle = ocean
+  ctx.fill()
+
+  const path = geoPath(projection, ctx)
+
+  ctx.beginPath()
+  path(GRATICULE)
+  ctx.strokeStyle = 'rgba(233, 213, 255, 0.12)'
+  ctx.lineWidth = 0.55
+  ctx.stroke()
+
+  // Los países sin datos se agrupan en un único trazado (un fill y un stroke);
+  // los que tienen datos o están seleccionados se pintan aparte con su color.
+  ctx.lineJoin = 'round'
+  ctx.beginPath()
+  for (const shape of SHAPES) {
+    const code = NUMERIC_TO_ALPHA2[shape.id]
+    if ((code && byCode.has(code)) || (code && code === selected)) continue
+    path(shape.feature)
+  }
+  ctx.fillStyle = 'rgba(88, 28, 135, 0.5)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(233, 213, 255, 0.42)'
+  ctx.lineWidth = 0.45
+  ctx.stroke()
+
+  for (const shape of SHAPES) {
+    const code = NUMERIC_TO_ALPHA2[shape.id]
+    const data = code ? byCode.get(code) : undefined
+    const active = !!code && code === selected
+    if (!data && !active) continue
+    ctx.beginPath()
+    path(shape.feature)
+    if (active) {
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.5)'
+      ctx.fill()
+      ctx.strokeStyle = '#fde68a'
+      ctx.lineWidth = 0.9
+    } else if (data) {
+      const alpha = 0.16 + 0.42 * Math.sqrt(Math.max(1, data.total) / maxTotal)
+      ctx.fillStyle = `rgba(244, 63, 142, ${alpha.toFixed(3)})`
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(253, 224, 255, 0.6)'
+      ctx.lineWidth = 0.45
+    }
+    ctx.stroke()
+  }
+
+  const shade = ctx.createRadialGradient(182, 155, 0, 182, 155, RADIUS * 1.4)
+  shade.addColorStop(0, 'rgba(255, 255, 255, 0.14)')
+  shade.addColorStop(0.34, 'rgba(255, 255, 255, 0)')
+  shade.addColorStop(0.72, 'rgba(9, 3, 18, 0.18)')
+  shade.addColorStop(1, 'rgba(6, 2, 13, 0.58)')
+  ctx.beginPath()
+  ctx.arc(CENTER_X, CENTER_Y, RADIUS, 0, TAU)
+  ctx.fillStyle = shade
+  ctx.fill()
+
+  ctx.beginPath()
+  ctx.arc(CENTER_X, CENTER_Y, RADIUS, 0, TAU)
+  ctx.strokeStyle = 'rgba(221, 214, 254, 0.4)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
 }
 
 // arcSeed da una fase estable por país para que las trazas no salgan todas a
@@ -173,7 +278,7 @@ function quadAngle(arc: Pick<AttackArc, 'p0' | 'p1' | 'p2'>, t: number): number 
 }
 
 function trailPolyline(arc: AttackArc, from: number, to: number): string {
-  const steps = Math.max(2, Math.ceil((to - from) * 18))
+  const steps = Math.max(2, Math.ceil((to - from) * 20))
   const parts: string[] = []
   for (let i = 0; i <= steps; i += 1) {
     const t = from + ((to - from) * i) / steps
@@ -197,13 +302,20 @@ function arrowPolygon(point: Point, angle: number, size: number): string {
   return `${point.x.toFixed(2)},${point.y.toFixed(2)} ${left.x.toFixed(2)},${left.y.toFixed(2)} ${right.x.toFixed(2)},${right.y.toFixed(2)}`
 }
 
-function buildArc(code: string, kind: AttackKind, x: number, y: number, radius: number): AttackArc {
+function buildArc(
+  code: string,
+  kind: AttackKind,
+  x: number,
+  y: number,
+  radius: number,
+): AttackArc {
+  const seed = arcSeed(code)
   const dx = x - CENTER_X
   const dy = y - CENTER_Y
   const destAngle = Math.hypot(dx, dy) > 2 ? Math.atan2(dy, dx) : -0.55
   // El origen se sitúa en el borde visible del globo, separado del destino,
   // para que la trayectoria cruce el hemisferio con una dirección clara.
-  const originAngle = destAngle + 2.25
+  const originAngle = destAngle + 2.05 + seed * 0.55
   const p0: Point = {
     x: CENTER_X + Math.cos(originAngle) * (RADIUS - 1),
     y: CENTER_Y + Math.sin(originAngle) * (RADIUS - 1),
@@ -220,9 +332,9 @@ function buildArc(code: string, kind: AttackKind, x: number, y: number, radius: 
     nx = -nx
     ny = -ny
   }
-  const bow = Math.min(50, Math.max(18, chord * 0.24))
+  const bow = Math.min(52, Math.max(18, chord * (0.2 + seed * 0.08)))
   let p1: Point = { x: midX + nx * bow, y: midY + ny * bow }
-  const limit = RADIUS + 32
+  const limit = RADIUS + 34
   const controlDist = Math.hypot(p1.x - CENTER_X, p1.y - CENTER_Y)
   if (controlDist > limit) {
     p1 = {
@@ -230,7 +342,6 @@ function buildArc(code: string, kind: AttackKind, x: number, y: number, radius: 
       y: CENTER_Y + ((p1.y - CENTER_Y) / controlDist) * limit,
     }
   }
-  const seed = arcSeed(code)
   const period = ATTACK_MIN_PERIOD + seed * ATTACK_PERIOD_SPREAD
   return {
     code,
@@ -250,41 +361,70 @@ function computeArcView(arc: AttackArc, time: number, reducedMotion: boolean): A
   if (reducedMotion) {
     // Movimiento reducido: trayectoria completa estática con la punta en el destino.
     return {
-      trailPath: null,
-      arrow: arrowPolygon(arc.p2, quadAngle(arc, 1), 8),
-      impact: null,
-      launch: null,
       baseOpacity: 0.55,
+      headTrailPath: null,
+      tailTrailPath: null,
+      arrow: arrowPolygon(arc.p2, quadAngle(arc, 1), 8),
+      head: null,
+      sparks: [],
+      launch: null,
+      impactRings: [],
+      impactFlash: null,
     }
   }
   const raw = time + arc.offset
   const phase = (((raw % arc.period) + arc.period) % arc.period) / arc.period
   if (phase < ATTACK_ACTIVE_FRACTION) {
     const headT = phase / ATTACK_ACTIVE_FRACTION
-    const trailFrom = Math.max(0, headT - ATTACK_TRAIL_LENGTH)
     const head = quadPoint(arc, headT)
-    const launchWindow = headT < 0.35 ? headT / 0.35 : 1
+    const tailStart = Math.max(0, headT - ATTACK_TAIL_LENGTH)
+    const headStart = Math.max(0, headT - ATTACK_HEAD_LENGTH)
+    const sparks: ArcSpark[] = []
+    for (const lag of [0.035, 0.075, 0.12]) {
+      const t = headT - lag
+      if (t <= 0) continue
+      const point = quadPoint(arc, t)
+      const fade = 1 - lag / 0.16
+      sparks.push({ x: point.x, y: point.y, r: 1.1 + fade * 1.5, opacity: 0.2 + fade * 0.45 })
+    }
+    const launchWindow = headT < 0.32 ? headT / 0.32 : 1
+    const tailEnd = headStart - 0.012
     return {
-      trailPath: headT > 0.01 ? trailPolyline(arc, trailFrom, headT) : null,
-      arrow: arrowPolygon(head, quadAngle(arc, headT), 9),
-      impact: null,
+      baseOpacity: 0.14 + headT * 0.12,
+      headTrailPath: headT > 0.012 ? trailPolyline(arc, headStart, headT) : null,
+      tailTrailPath:
+        headT > ATTACK_HEAD_LENGTH + 0.02 && tailEnd > tailStart
+          ? trailPolyline(arc, tailStart, tailEnd)
+          : null,
+      arrow: arrowPolygon(head, quadAngle(arc, headT), 9.5),
+      head,
+      sparks,
       launch:
         launchWindow < 1
-          ? { radius: 5 + launchWindow * 13, opacity: (1 - launchWindow) * 0.65 }
+          ? { radius: 5 + launchWindow * 15, opacity: (1 - launchWindow) * 0.65 }
           : null,
-      baseOpacity: 0.16,
+      impactRings: [],
+      impactFlash: null,
     }
   }
   const impactT = (phase - ATTACK_ACTIVE_FRACTION) / (1 - ATTACK_ACTIVE_FRACTION)
+  const impactRings: Array<{ radius: number; opacity: number }> = [
+    { radius: arc.radius + 6 + impactT * 24, opacity: (1 - impactT) * 0.9 },
+  ]
+  const delayed = (impactT - 0.22) / 0.78
+  if (delayed > 0) {
+    impactRings.push({ radius: arc.radius + 4 + delayed * 30, opacity: (1 - delayed) * 0.5 })
+  }
   return {
-    trailPath: null,
-    arrow: null,
-    impact: {
-      radius: arc.radius + 7 + impactT * 20,
-      opacity: (1 - impactT) * 0.85,
-    },
-    launch: null,
     baseOpacity: 0.1,
+    headTrailPath: null,
+    tailTrailPath: null,
+    arrow: null,
+    head: null,
+    sparks: [],
+    launch: null,
+    impactRings,
+    impactFlash: { radius: arc.radius + 3 + impactT * 9, opacity: (1 - impactT) * 0.24 },
   }
 }
 
@@ -307,16 +447,18 @@ export function GeoGlobe({
     time: 0,
   })
   const [dragging, setDragging] = useState(false)
-  const [hovered, setHovered] = useState(false)
-  const dragRef = useRef<{ x: number; y: number } | null>(null)
+  const dragRef = useRef<{ x: number; y: number; lastAt: number; velocity: number } | null>(null)
+  const inertiaRef = useRef(0)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const rotation = view.rotation
 
   useEffect(() => {
+    inertiaRef.current = 0
     setView((prev) => ({ ...prev, rotation: INITIAL_ROTATION }))
   }, [resetKey])
 
   // Si el país seleccionado está en la cara oculta, giramos el globo para
-  // centrarlo y que el resaltado y su marcador queden visibles.
+  // centrarlo; el giro continúa después con normalidad.
   useEffect(() => {
     if (!selected) return
     const geo = COUNTRY_GEO[selected]
@@ -332,28 +474,31 @@ export function GeoGlobe({
     })
   }, [selected])
 
-  // Giro automático: se pausa al pasar el ratón o arrastrar, al mantener un
-  // país seleccionado, con el botón de pausa o con movimiento reducido.
-  // El tiempo de las trazas avanza a la vez que la rotación.
-  const rotating = !paused && !dragging && !hovered && !selected && !reducedMotion
-  const rotatingRef = useRef(rotating)
-  rotatingRef.current = rotating
+  // El giro automático nunca se detiene al pasar el ratón, arrastrar o
+  // seleccionar: solo con el botón de pausa o `prefers-reduced-motion`.
+  // Al arrastrar se suma la inercia del gesto, que decae suavemente.
+  const rotating = !paused && !reducedMotion
   useEffect(() => {
-    if (!rotating) return
+    if (!rotating) {
+      inertiaRef.current = 0
+      return
+    }
     let raf = 0
     let lastPaint = performance.now()
     const step = (timestamp: number) => {
-      if (!rotatingRef.current) return
       raf = requestAnimationFrame(step)
       const elapsed = timestamp - lastPaint
       if (elapsed < FRAME_INTERVAL_MS) return
-      const dt = Math.min(0.12, elapsed / 1000)
+      const dt = Math.min(0.08, elapsed / 1000)
       lastPaint = timestamp
+      const inertia = inertiaRef.current
+      if (inertia !== 0) {
+        const decayed = inertia * Math.exp(-dt / INERTIA_TAU_SECONDS)
+        inertiaRef.current = Math.abs(decayed) < 0.8 ? 0 : decayed
+      }
+      const spin = AUTO_ROTATE_DEG_PER_SEC + inertiaRef.current
       setView((prev) => ({
-        rotation: [
-          wrapLongitude(prev.rotation[0] + AUTO_ROTATE_DEG_PER_SEC * dt),
-          prev.rotation[1],
-        ],
+        rotation: [wrapLongitude(prev.rotation[0] + spin * dt), prev.rotation[1]],
         time: prev.time + dt,
       }))
     }
@@ -371,33 +516,27 @@ export function GeoGlobe({
         .translate([CENTER_X, CENTER_Y])
         .rotate(rotation)
         .clipAngle(90)
-        .precision(0.5),
+        .precision(1.2),
     [rotation],
   )
-  const path = useMemo(() => geoPath(projection), [projection])
-  const spherePath = useMemo(() => path({ type: 'Sphere' }) ?? '', [path])
-  const graticulePath = useMemo(() => path(geoGraticule10()) ?? '', [path])
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const size = Math.round(WIDTH * dpr)
+    if (canvas.width !== size || canvas.height !== size) {
+      canvas.width = size
+      canvas.height = size
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    drawGlobeBase(ctx, projection, byCode, selected, maxTotal)
+  }, [projection, byCode, selected, maxTotal])
+
   const centerLon = -rotation[0]
   const centerLat = -rotation[1]
-
-  const shapes = useMemo(
-    () =>
-      SHAPES.map((shape) => {
-        const d = path(shape.feature)
-        if (!d) return null
-        const code = NUMERIC_TO_ALPHA2[shape.id]
-        const data = code ? byCode.get(code) : undefined
-        return {
-          key: shape.id,
-          d,
-          code,
-          data,
-          active: !!code && code === selected,
-          visible: isVisible(shape.centroid[0], shape.centroid[1], centerLon, centerLat),
-        }
-      }).filter((shape): shape is NonNullable<typeof shape> => shape !== null),
-    [path, byCode, selected, centerLon, centerLat],
-  )
 
   const markers = useMemo(() => {
     const result: Array<{
@@ -431,7 +570,10 @@ export function GeoGlobe({
     return result
   }, [countries, selected, centerLon, centerLat, projection, maxTotal])
 
-  const markerByCode = useMemo(() => new Map(markers.map((marker) => [marker.country.code, marker])), [markers])
+  const markerByCode = useMemo(
+    () => new Map(markers.map((marker) => [marker.country.code, marker])),
+    [markers],
+  )
 
   // Las trazas salen de los países visibles con más reportes reales; el origen
   // en el borde del globo es ilustrativo y no atribuye el ataque a un país.
@@ -447,34 +589,54 @@ export function GeoGlobe({
     return result
   }, [countries, markerByCode])
 
-  const handlePointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
-    dragRef.current = { x: event.clientX, y: event.clientY }
+    dragRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      lastAt: performance.now(),
+      velocity: 0,
+    }
+    inertiaRef.current = 0
     setDragging(true)
     event.currentTarget.setPointerCapture(event.pointerId)
   }
 
-  const handlePointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current
     if (!drag) return
     const dx = event.clientX - drag.x
     const dy = event.clientY - drag.y
-    if (Math.abs(dx) + Math.abs(dy) < 1) return
+    if (Math.abs(dx) + Math.abs(dy) < 0.5) return
+    const now = performance.now()
+    const dt = Math.max(0.008, (now - drag.lastAt) / 1000)
+    const deltaLon = dx * 0.35
+    const instantVelocity = deltaLon / dt
     drag.x = event.clientX
     drag.y = event.clientY
+    drag.lastAt = now
+    drag.velocity = clamp(
+      drag.velocity * 0.55 + instantVelocity * 0.45,
+      -MAX_INERTIA_DEG_PER_SEC,
+      MAX_INERTIA_DEG_PER_SEC,
+    )
     setView((prev) => ({
       ...prev,
       rotation: [
-        wrapLongitude(prev.rotation[0] + dx * 0.35),
+        wrapLongitude(prev.rotation[0] + deltaLon),
         clampLatitude(prev.rotation[1] - dy * 0.35),
       ],
     }))
   }
 
-  const endDrag = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (!dragRef.current) return
+  const endDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag) return
     dragRef.current = null
     setDragging(false)
+    if (rotating && Math.abs(drag.velocity) > 12) {
+      inertiaRef.current = drag.velocity
+    }
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId)
     }
@@ -487,141 +649,203 @@ export function GeoGlobe({
       : 'Globo terráqueo sin países con reportes todavía.'
 
   return (
-    <svg
+    <div
       className={`geo-globe${dragging ? ' is-dragging' : ''}${rotating ? ' is-rotating' : ''}`}
-      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       role="img"
       aria-label={ariaLabel}
+      data-rotation={rotation[0].toFixed(2)}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
     >
-      <defs>
-        <radialGradient id="geo-ocean" cx="36%" cy="28%" r="78%">
-          <stop offset="0%" stopColor="#6d28d9" stopOpacity="0.85" />
-          <stop offset="46%" stopColor="#3b1485" stopOpacity="0.92" />
-          <stop offset="100%" stopColor="#120621" />
-        </radialGradient>
-        <radialGradient id="geo-halo" cx="50%" cy="50%" r="50%">
-          <stop offset="56%" stopColor="#a855f7" stopOpacity="0.34" />
-          <stop offset="75%" stopColor="#7c3aed" stopOpacity="0.16" />
-          <stop offset="100%" stopColor="#7c3aed" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id="geo-mixed" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#ff5ca8" />
-          <stop offset="50%" stopColor="#ff5ca8" />
-          <stop offset="50%" stopColor="#ffd166" />
-          <stop offset="100%" stopColor="#ffd166" />
-        </linearGradient>
-        <radialGradient id="geo-glow-selected" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#ffd166" stopOpacity="0.55" />
-          <stop offset="100%" stopColor="#ffd166" stopOpacity="0" />
-        </radialGradient>
-      </defs>
+      <svg
+        className="geo-globe-layer geo-globe-backdrop"
+        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        aria-hidden="true"
+      >
+        <defs>
+          <radialGradient id="geo-halo" cx="50%" cy="50%" r="50%">
+            <stop offset="56%" stopColor="#a855f7" stopOpacity="0.34" />
+            <stop offset="75%" stopColor="#7c3aed" stopOpacity="0.16" />
+            <stop offset="100%" stopColor="#7c3aed" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <g className="geo-orbits">
+          <ellipse
+            cx={CENTER_X}
+            cy={CENTER_Y}
+            rx={RADIUS + 18}
+            ry={RADIUS * 0.34}
+            className="geo-orbit geo-orbit-a"
+          />
+          <ellipse
+            cx={CENTER_X}
+            cy={CENTER_Y}
+            rx={RADIUS + 26}
+            ry={RADIUS * 0.5}
+            className="geo-orbit geo-orbit-b"
+          />
+        </g>
+        <circle
+          cx={CENTER_X}
+          cy={CENTER_Y}
+          r={RADIUS + 38}
+          fill="url(#geo-halo)"
+          className="geo-halo"
+        />
+      </svg>
 
-      <circle cx={CENTER_X} cy={CENTER_Y} r={RADIUS + 38} fill="url(#geo-halo)" aria-hidden="true" />
-      <path d={spherePath} className="geo-sphere" fill="url(#geo-ocean)" />
-      <path d={graticulePath} className="geo-graticule" aria-hidden="true" />
+      <canvas
+        ref={canvasRef}
+        className="geo-globe-canvas"
+        width={WIDTH}
+        height={HEIGHT}
+        aria-hidden="true"
+      />
 
-      <g className="geo-countries">
-        {shapes.map((shape) => {
-          const classes = ['geo-country']
-          if (shape.data) classes.push('has-data')
-          if (shape.active) classes.push('is-selected')
-          return (
-            <path
-              key={shape.key}
-              d={shape.d}
-              className={classes.join(' ')}
-              style={
-                shape.data && !shape.active
-                  ? {
-                      fill: `rgba(244, 63, 142, ${(
-                        0.16 +
-                        0.42 *
-                          Math.sqrt(Math.max(1, shape.data.total) / maxTotal)
-                      ).toFixed(3)})`,
-                    }
-                  : undefined
-              }
-            />
-          )
-        })}
-      </g>
+      <svg
+        className="geo-globe-layer geo-globe-overlay"
+        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="geo-mixed" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ff5ca8" />
+            <stop offset="50%" stopColor="#ff5ca8" />
+            <stop offset="50%" stopColor="#ffd166" />
+            <stop offset="100%" stopColor="#ffd166" />
+          </linearGradient>
+          <radialGradient id="geo-glow-selected" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ffd166" stopOpacity="0.55" />
+            <stop offset="100%" stopColor="#ffd166" stopOpacity="0" />
+          </radialGradient>
+        </defs>
 
-      <path d={spherePath} className="geo-sphere-outline" aria-hidden="true" />
+        <circle cx={CENTER_X} cy={CENTER_Y} r={RADIUS + 1} className="geo-atmo-glow" />
+        <circle cx={CENTER_X} cy={CENTER_Y} r={RADIUS} className="geo-sphere-outline" />
 
-      <g className="geo-attacks" aria-hidden="true">
-        {arcs.map((arc) => {
-          const arcView = computeArcView(arc, view.time, reducedMotion)
-          return (
-            <g key={arc.code} className={`geo-attack is-${arc.kind}`} style={{ color: arc.color }}>
-              <path
-                d={arc.fullPath}
-                className="geo-attack-base"
-                stroke={arc.color}
-                strokeOpacity={arcView.baseOpacity}
-              />
-              {arcView.trailPath && (
-                <>
-                  <path d={arcView.trailPath} className="geo-attack-glow" stroke={arc.color} />
-                  <path d={arcView.trailPath} className="geo-attack-trail" stroke={arc.color} />
-                </>
-              )}
-              {arcView.launch && (
+        <g className="geo-attacks">
+          {arcs.map((arc) => {
+            const arcView = computeArcView(arc, view.time, reducedMotion)
+            return (
+              <g key={arc.code} className={`geo-attack is-${arc.kind}`} style={{ color: arc.color }}>
+                <path
+                  d={arc.fullPath}
+                  className="geo-attack-base"
+                  stroke={arc.color}
+                  strokeOpacity={arcView.baseOpacity}
+                />
+                {arcView.tailTrailPath && (
+                  <path
+                    d={arcView.tailTrailPath}
+                    className="geo-attack-trail-tail"
+                    stroke={arc.color}
+                  />
+                )}
+                {arcView.headTrailPath && (
+                  <>
+                    <path
+                      d={arcView.headTrailPath}
+                      className="geo-attack-glow"
+                      stroke={arc.color}
+                    />
+                    <path
+                      d={arcView.headTrailPath}
+                      className="geo-attack-trail"
+                      stroke={arc.color}
+                    />
+                  </>
+                )}
+                {arcView.launch && (
+                  <circle
+                    cx={arc.p0.x}
+                    cy={arc.p0.y}
+                    r={arcView.launch.radius}
+                    className="geo-attack-pulse"
+                    stroke={arc.color}
+                    strokeOpacity={arcView.launch.opacity}
+                  />
+                )}
                 <circle
                   cx={arc.p0.x}
                   cy={arc.p0.y}
-                  r={arcView.launch.radius}
-                  className="geo-attack-pulse"
-                  stroke={arc.color}
-                  strokeOpacity={arcView.launch.opacity}
+                  r={2.3}
+                  className="geo-attack-origin"
+                  fill={arc.color}
                 />
-              )}
-              <circle cx={arc.p0.x} cy={arc.p0.y} r={2.2} className="geo-attack-origin" fill={arc.color} />
-              {arcView.arrow && (
-                <polygon points={arcView.arrow} className="geo-attack-head" fill={arc.color} />
-              )}
-              {arcView.impact && (
-                <circle
-                  cx={arc.p2.x}
-                  cy={arc.p2.y}
-                  r={arcView.impact.radius}
-                  className="geo-attack-impact"
-                  stroke={arc.color}
-                  strokeOpacity={arcView.impact.opacity}
-                />
-              )}
-            </g>
-          )
-        })}
-      </g>
+                {arcView.impactFlash && (
+                  <circle
+                    cx={arc.p2.x}
+                    cy={arc.p2.y}
+                    r={arcView.impactFlash.radius}
+                    fill={arc.color}
+                    opacity={arcView.impactFlash.opacity}
+                  />
+                )}
+                {arcView.impactRings.map((ring, index) => (
+                  <circle
+                    key={index}
+                    cx={arc.p2.x}
+                    cy={arc.p2.y}
+                    r={ring.radius}
+                    className="geo-attack-impact"
+                    stroke={arc.color}
+                    strokeOpacity={ring.opacity}
+                  />
+                ))}
+                {arcView.sparks.map((spark, index) => (
+                  <circle
+                    key={index}
+                    cx={spark.x}
+                    cy={spark.y}
+                    r={spark.r}
+                    fill={arc.color}
+                    opacity={spark.opacity}
+                  />
+                ))}
+                {arcView.head && (
+                  <circle
+                    cx={arcView.head.x}
+                    cy={arcView.head.y}
+                    r={5.4}
+                    className="geo-attack-halo"
+                    fill={arc.color}
+                    opacity={0.24}
+                  />
+                )}
+                {arcView.arrow && (
+                  <polygon points={arcView.arrow} className="geo-attack-head" fill={arc.color} />
+                )}
+              </g>
+            )
+          })}
+        </g>
 
-      <g className="geo-markers">
-        {markers.map(({ country, x, y, radius, kind, active }) => (
-          <g
-            key={country.code}
-            className={`geo-marker is-${kind}${active ? ' is-selected' : ''}`}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation()
-              onSelect(selected === country.code ? null : country.code)
-            }}
-          >
-            <title>{markerLabel(country)}</title>
-            {active && (
-              <>
-                <circle cx={x} cy={y} r={radius + 14} fill="url(#geo-glow-selected)" />
-                <circle cx={x} cy={y} r={radius + 4.5} className="geo-marker-ring" />
-              </>
-            )}
-            <circle cx={x} cy={y} r={radius} className="geo-marker-core" />
-          </g>
-        ))}
-      </g>
-    </svg>
+        <g className="geo-markers">
+          {markers.map(({ country, x, y, radius, kind, active }) => (
+            <g
+              key={country.code}
+              className={`geo-marker is-${kind}${active ? ' is-selected' : ''}`}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation()
+                onSelect(selected === country.code ? null : country.code)
+              }}
+            >
+              <title>{markerLabel(country)}</title>
+              <circle cx={x} cy={y} r={radius + 6} className="geo-marker-hit" />
+              {active && (
+                <>
+                  <circle cx={x} cy={y} r={radius + 14} fill="url(#geo-glow-selected)" />
+                  <circle cx={x} cy={y} r={radius + 4.5} className="geo-marker-ring" />
+                </>
+              )}
+              <circle cx={x} cy={y} r={radius} className="geo-marker-core" />
+            </g>
+          ))}
+        </g>
+      </svg>
+    </div>
   )
 }
